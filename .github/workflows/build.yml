@@ -8,7 +8,7 @@
 # 向け先 (target):
 #   win64    Windows 向けの LGPL shared (DLL)。DamukoPla (Windows 版) が使う
 #   linux64  Linux (x86-64) 向けの LGPL static。DamukoPla のメディアサーバーが変換に使う ffmpeg の CLI。
-#            構成は full だけ (slim/ は mingw-w64 の構成のため)
+#            構成は full だけ (slim/ は mingw-w64 の構成のため。Linux の slim は build-linux.yml が Debian 13 で組む)
 #   Android (arm64-v8a) と WebAssembly は BtbN のスクリプトが持たないので、別のワークフロー (build-android.yml・build-wasm.yml) で組む
 #
 # 構成:

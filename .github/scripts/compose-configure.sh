@@ -1,5 +1,5 @@
 #!/bin/bash
-# configure の引数のファイル (slim/configure.txt、android/configure.txt) を 1 行に展開し、足す引数をつなぐ。
+# configure の引数のファイル (slim/configure.txt、android/configure.txt、linux-slim/configure.txt など) を 1 行に展開し、足す引数をつなぐ。
 # 引数: <configure の引数のファイル> [足す引数 (空白区切り)]
 # 出力: 標準出力に 1 行
 #

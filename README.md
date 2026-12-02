@@ -33,17 +33,20 @@ GitHub Actions で組み、リリースに上げる。この枝 (`damukopla`) �
 3. `Build FFmpeg for Android` (`build-android.yml`): 入力のタグを、Android NDK で Android (arm64-v8a) 向けに組む。
    BtbN のスクリプトは Android を持たないので、`android/` のスクリプトで組む
 4. `Build FFmpeg for WebAssembly` (`build-wasm.yml`): 入力のタグを、Emscripten で WebAssembly 向けに組む (`wasm/` のスクリプト)
+5. `Build FFmpeg for Linux` (`build-linux.yml`): 入力のタグを、Debian 13 のコンテナで Linux (x86-64) の LGPL shared に組む
+   (`linux-slim/` のスクリプト。手元の Docker でも同じものを回せる)
 
 | 向け先 | 構成 | 中身 | 資産名 | DamukoPla での使い道 |
 |---|---|---|---|---|
 | `win64` | `slim` | DamukoPla が使う部品だけ (`slim/configure.txt`) | `ffmpeg-<版>-win64-lgpl-shared-9.0-slim.zip` | 同梱する |
 | `win64` | `full` | BtbN の `win64-lgpl-shared` の構成のまま | `ffmpeg-<版>-win64-lgpl-shared-9.0.zip` | 見本を作る道具 (同梱しない) |
-| `linux64` | `full` | BtbN の `linux64-lgpl` (static) の構成のまま | `ffmpeg-<版>-linux64-lgpl-9.0.tar.xz` | メディアサーバー (x86-64) が変換に使う `ffmpeg` の CLI (DamukoPla#148) |
+| `linux64` | `full` | BtbN の `linux64-lgpl` (static) の構成のまま | `ffmpeg-<版>-linux64-lgpl-9.0.tar.xz` | メディアサーバー (x86-64) が変換に使う `ffmpeg` の CLI (DamukoPla#148)。`linux64` の `slim` に替えるまで |
+| `linux64` | `slim` | `slim` と同じ部品の選び方で、D3D11VA を NVDEC に替え、サーバーが使う部品を足す (`linux-slim/configure.txt`) | `ffmpeg-<版>-linux64-lgpl-shared-9.0-slim.tar.xz` | メディアサーバーがリンクする libav* と、変換の `ffmpeg` (DamukoPla#433) |
 | `android-arm64` | `slim` | `slim` と同じ部品の選び方で、hwaccel と変換の部品を持たない (`android/configure.txt`) | `ffmpeg-<版>-android-arm64-lgpl-shared-9.0-slim.tar.xz` | Android 版が同梱する (DamukoPla#151) |
 | `wasm32` | `wasm` | 分離・fMP4 への詰め直し・音声の作り直しの部品だけ (`wasm/configure.txt`) | `ffmpeg-<版>-wasm32-lgpl-static-9.0.tar.xz` | ブラウザ版の `player.wasm` に繋ぐ (DamukoPla#202) |
 
-`linux64` は `full` だけを組む (`slim/` は mingw-w64 の構成)。サーバーは `ffmpeg` を子プロセスで回すだけなので、
-1 つの実行ファイルで済む static にした。
+`build.yml` の `linux64` は `full` だけを組む (`slim/` は mingw-w64 の構成。`linux64` の `slim` は `build-linux.yml`)。
+サーバーは `ffmpeg` を子プロセスで回すだけなので、1 つの実行ファイルで済む static にした。
 BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバー 610 以上) で組むので、`linux/Dockerfile` で
 `slim` と同じ 13.0.19.1 (ドライバー 570 以上) に差し替えた派生イメージで組む (ヘッダーだけなので、ほかは BtbN のまま)。
 
@@ -95,17 +98,50 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
 - libc の iconv は `--disable-iconv` で外す (字幕の文字コードの変換に使うもので、字幕は解かない)
 - アーカイブ (tar.xz) の中身は `include/`・`lib/` (.a 4 本)・`LICENSE.txt` (LGPL 3)
 
-同じタグを構成を変えて組み直すとき (DamukoPla#147 で変換の部品を足したときなど) は、入力の `revision` に版を入れる。`slim`・`android-arm64`・`wasm32` の資産名に `-r<版>` が付き (`...-9.0-slim-r2.zip`)、前の資産と並ぶ。DamukoPla の取り込みは版の大きいものを選ぶ。
+`linux64` の `slim` は `build-linux.yml` が、`linux-slim/run.sh` で組んで確かめる。台本は Docker だけを使うので、手元でも同じものを回せる。
+
+- 組むのも確かめるのも、DamukoPla のサーバーのイメージと同じ Debian 13 (`linux-slim/images.env` に digest で固定)。
+  組んだ .so が求める glibc の版を、サーバーのイメージより新しくしないため。サーバーがベースを上げたら、ここも同じものに替える
+- 依存は `slim/sources.txt` のすべて (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME) を、同じ tarball・SHA-256 から静的に組んで .so に抱える。
+  抱えた依存の記号は外に見せない (FFmpeg の版の台本が `av*`・`sw*` だけを見せる)
+- 部品の選び方は `slim` と同じで、Windows の部品を Linux のものに替え (D3D11VA → NVDEC、w32threads → pthreads)、サーバーが使うものを足す。
+  足すのは、`-f lavfi` の入力 (avdevice の lavfi と、フィルタの color・sine・testsrc2)、`fd` のプロトコル、`null`・`mpegts` の mux、
+  `aac`・`ac3`・`pcm_s16le` のエンコーダー (サーバーの単体テストが見本を作る)。コマンドは `ffmpeg` だけ (ffprobe・ffplay は組まない)
+- 出すのは LGPL の .so 7 本 (avcodec・avdevice・avfilter・avformat・avutil・swresample・swscale) と `ffmpeg`、ヘッダーと .pc。
+  `--prefix=/usr/local` で組むので、アーカイブの `bin/`・`lib/`・`include/` を `/usr/local` に置けば、`ldconfig` のあと pkg-config と ffmpeg がそのまま使える
+- 確かめること
+  - `linux-slim/check-configure.sh`: configure の要約 (外部ライブラリ・hwaccel・プロトコル・mux・エンコーダー・フィルタ・ライセンス)
+  - `linux-slim/check-libs.sh`: .so の名前と SONAME、NEEDED が 7 本どうしと glibc だけ、RPATH・TEXTREL が無いこと、記号が落ちていること、
+    抱えた依存の記号を見せていないこと、pkg-config でリンクして動くこと (`linux-slim/link-test.c`)
+  - `linux-slim/check-runtime.sh`: 素の Debian 13 (slim) の `/usr/local` に置いて、ldd が glibc (パッケージ `libc6`) しか引かないこと、
+    `-version`・`-buildconf` に GPL も nonfree も無いこと、サーバーが ffmpeg に渡す引数の形 (エンコーダーの試し・HLS の区切り・変換) が通ること。
+    環境変数 `GPU=wsl` で回すと、WSL2 の GPU を渡して NVENC と `-hwaccel cuda` も確かめる
+  - `linux-slim/check-decode.sh`: サーバーが読む入れ物と映像・音声の見本を、頭から終わりまで解けること。
+    見本は Debian の ffmpeg (GPL の部品を含む) で作る (`linux-slim/make-samples.sh`)。見本を作るのに使うだけで、配るものには入らない
+- アーカイブ (tar.xz) の中身は `bin/ffmpeg`・`lib/` (.so 7 本とその別名、`pkgconfig/`)・`include/`・`LICENSE.txt` (LGPL 3)
+
+手元 (WSL2 の Docker など) で回すときは、台本を LF のまま渡す (Windows の作業ツリーは CRLF)。
+コミットの写しを `git -c core.autocrlf=false archive` で取り、その中の `linux-slim/run.sh` を回す。
+
+```sh
+git -c core.autocrlf=false archive -o workflow.tar <コミット>
+mkdir workflow && tar -xf workflow.tar -C workflow
+bash workflow/linux-slim/fetch-sources.sh workflow/slim/sources.txt sources zlib soxr dav1d ffnvcodec opus lame
+git -c core.autocrlf=false clone --depth 1 --branch <タグ> https://github.com/adamusorange/FFmpeg.git ffmpeg
+WORKFLOW_COMMIT=<コミット> GPU=wsl bash workflow/linux-slim/run.sh sources ffmpeg out
+```
+
+同じタグを構成を変えて組み直すとき (DamukoPla#147 で変換の部品を足したときなど) は、入力の `revision` に版を入れる。`slim`・`android-arm64`・`wasm32`・`linux64` の `slim` の資産名に `-r<版>` が付き (`...-9.0-slim-r2.zip`)、前の資産と並ぶ。DamukoPla の取り込みは版の大きいものを選ぶ。
 
 リリースにはアーカイブ (Windows は zip、Linux・Android・wasm は tar.xz) と、構成・ソースのコミット・スクリプトのコミット・イメージの digest
-(Android は NDK の版と zip の SHA-256、wasm は emsdk の版とコミット)・configure の引数・依存の版と SHA-256・アーカイブの SHA-256 を書いた `.json` を置く。
-Android と wasm の `.json` にはライブラリごとの大きさと SHA-256 も書く。
+(Android は NDK の版と zip の SHA-256、wasm は emsdk の版とコミット、Linux の `slim` は組んだ道具の版)・configure の引数・依存の版と SHA-256・アーカイブの SHA-256 を書いた `.json` を置く。
+Android・wasm・Linux の `slim` の `.json` にはライブラリ (Linux の `slim` は `ffmpeg` も) ごとの大きさと SHA-256 も書く。
 リリースのタグはソースのタグと同じで、向け先と構成の違うものを同じリリースに並べる。
 同じタグを組み直しても、既にある資産は上書きしない。
 
-試しの組 (部品を外したときの大きさや LTO を量るもの) は、`extra_configure` で `slim` (Android は `android`、wasm は `wasm`) の configure に引数を足し、
+試しの組 (部品を外したときの大きさや LTO を量るもの) は、`extra_configure` で `slim` (Android は `android`、wasm は `wasm`、Linux は `linux-slim`) の configure に引数を足し、
 `publish` を外して回す。リリースには上げず、アーカイブ・`.json`・ビルドのログを Actions の成果物として残す。
-`extra_configure` の `--disable-<種類>=<名前>` で外す部品は、`slim/configure.txt` (`android/configure.txt`・`wasm/configure.txt`) の `--enable-<種類>=...` から
+`extra_configure` の `--disable-<種類>=<名前>` で外す部品は、`slim/configure.txt` (`android/configure.txt`・`wasm/configure.txt`・`linux-slim/configure.txt`) の `--enable-<種類>=...` から
 抜いてから渡す (`.github/scripts/compose-configure.sh`。残すと configure が「Disabled ... because」と警告し、`--fatal-warnings` で止まる)。
 記号を残した組 (`--disable-stripping`) を作れば、DLL の記号表から部品ごとの大きさを見積もれる。
 
@@ -122,6 +158,7 @@ Android と wasm の `.json` にはライブラリごとの大きさと SHA-256 
    (`NDK_SHA256` は zip を落として取り、Google の SDK の一覧 `repository2-3.xml` の SHA-1 と照らす)
    `Build FFmpeg for WebAssembly` もタグを指定して回す。DamukoPla の emsdk の版を変えたら、`build-wasm.yml` の
    `EMSCRIPTEN_SDK_VERSION`・`EMSCRIPTEN_SDK_COMMIT` (`git ls-remote --tags https://github.com/emscripten-core/emsdk.git <版>`) を合わせる
+   `Build FFmpeg for Linux` もタグを指定して回す。DamukoPla のサーバーのベースの Debian を上げたら、`linux-slim/images.env` も同じ digest にする
    `slim/sources.txt` の依存も、新しいリリースがあれば版と SHA-256 を書き換える
    依存の版を上げたら、DamukoPla の `modules\player\third_party\ffmpeg-deps-licenses` の許諾文も
    同じ tarball から取り直す (DamukoPla の `scripts\pack.ps1` が版の食い違いで止まる)
@@ -132,5 +169,5 @@ Android と wasm の `.json` にはライブラリごとの大きさと SHA-256 
 FFmpeg のソースは上流と同じく LGPL-2.1+ (一部 GPL)。リリースのビルドは LGPL 構成
 (`--enable-gpl` / `--enable-nonfree` なし)。ワークフローのファイルも同じ条件で扱ってよい。
 `slim` が静的に取り込む依存は dav1d (BSD-2-Clause)・soxr (LGPL-2.1+)・zlib (Zlib)・Opus (BSD-3-Clause)・LAME (LGPL-2.0+)、ヘッダーだけの nv-codec-headers (MIT)。
-Android の組が静的に取り込むのは、そのうち dav1d・soxr・zlib。
+Android の組が静的に取り込むのは、そのうち dav1d・soxr・zlib。Linux の `slim` は `slim` と同じすべて。
 その許諾文は DamukoPla の配布物 (`runtimes\win-x64\FFMPEG-DEPS-NOTICE.txt`) に入れている。

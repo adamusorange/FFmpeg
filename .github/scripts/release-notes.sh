@@ -1,5 +1,5 @@
 #!/bin/bash
-# リリースの説明を標準出力に出す。build.yml・build-android.yml・build-wasm.yml が使う。
+# リリースの説明を標準出力に出す。build.yml・build-android.yml・build-wasm.yml・build-linux.yml が使う。
 # どの向け先を組んだときも同じ文にする (後から組んだものが上書きするため)。
 # 環境変数: GITHUB_REPOSITORY、SOURCE_TAG、SOURCE_COMMIT、ADDIN
 set -euo pipefail
@@ -8,9 +8,10 @@ set -euo pipefail
 echo "FFmpeg の LGPL ビルド (\`${ADDIN}\` 系)。"
 echo
 echo "- ソース: [\`${SOURCE_TAG}\`](https://github.com/${GITHUB_REPOSITORY}/tree/${SOURCE_COMMIT}) (\`${SOURCE_COMMIT}\`)"
-echo "- 組み方: Windows と Linux は [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) のスクリプトをそのまま使用。"
-echo "  Android は Android NDK、WebAssembly は Emscripten で組む (この fork の \`damukopla\` 枝の \`android/\`・\`wasm/\`)"
-echo "- スクリプトのコミット・ビルド用イメージ・NDK や emsdk の版は、資産ごとの \`.json\` にある"
+echo "- 組み方: Windows と Linux の full は [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) のスクリプトをそのまま使用。"
+echo "  Android は Android NDK、WebAssembly は Emscripten、Linux の slim は Debian 13 のコンテナで組む"
+echo "  (この fork の \`damukopla\` 枝の \`android/\`・\`wasm/\`・\`linux-slim/\`)"
+echo "- スクリプトのコミット・ビルド用イメージ・NDK や emsdk の版・組んだ道具の版は、資産ごとの \`.json\` にある"
 echo
 echo "資産名で見分けます。"
 echo
@@ -21,6 +22,9 @@ echo "  同じタグを構成を変えて組み直したものは \`-slim-r<版>
 echo "  構成と依存はこの fork の \`damukopla\` 枝の \`slim/\` にある"
 echo "- \`...-linux64-lgpl-${ADDIN}.tar.xz\` (Linux x86-64、static、full): BtbN の構成のまま (nv-codec-headers だけ 13.0.19.1 に差し替え)。"
 echo "  DamukoPla のメディアサーバーが変換に使う \`ffmpeg\` の CLI"
+echo "- \`...-linux64-lgpl-shared-${ADDIN}-slim.tar.xz\` (Linux x86-64、slim): \`slim\` と同じ部品の選び方で、D3D11VA を NVDEC に替え、"
+echo "  サーバーが使う部品を足した LGPL の .so 7 本と \`ffmpeg\`。依存は \`slim\` と同じ tarball から静的に抱える。"
+echo "  Debian 13 で組み、\`/usr/local\` に置く形。DamukoPla のメディアサーバーが使う。構成はこの fork の \`damukopla\` 枝の \`linux-slim/\` にある"
 echo "- \`...-android-arm64-lgpl-shared-${ADDIN}-slim.tar.xz\` (Android arm64-v8a、slim): \`slim\` と同じ部品の選び方で、"
 echo "  hwaccel と変換の部品を持たない LGPL の .so 6 本。依存 (dav1d・soxr・zlib) は \`slim\` と同じ tarball から静的に抱える。"
 echo "  DamukoPla の Android 版が使う。構成はこの fork の \`damukopla\` 枝の \`android/\` にある"

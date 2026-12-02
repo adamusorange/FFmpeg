@@ -1,0 +1,41 @@
+# linux-slim の構成の configure の引数のうち、部品の選び方。1 行に 1 つ以上、# から行末は読まない。
+# 置き場とツールチェーンの引数 (--prefix=/usr/local、依存の置き場など) は build.sh が足す。
+# slim/configure.txt と同じ選び方で、Windows の部品 (D3D11VA・w32threads) を Linux の部品に替え、
+# DamukoPla のメディアサーバーが ffmpeg のコマンドとリンクするライブラリで使う部品を足す
+# (サーバーは Debian の libav* と BtbN の static の ffmpeg を、この 1 本に替える。DamukoPla#433)。
+
+# ライセンスと出力の形は slim と同じ (LGPL 3 の .so)
+--enable-version3 --disable-debug --enable-shared --disable-static
+# configure の警告 (did not match anything、Disabled ... because) で止める
+--fatal-warnings
+
+# 自動で見つけたものは入れない。要るものは下で明示する (pthreads も自動で見つけるものに入る)
+--enable-pthreads
+--disable-autodetect
+--enable-zlib --enable-libdav1d --enable-libsoxr
+# 変換: NVENC と、動画のデコードを GPU に任せる -hwaccel cuda (NVDEC)。
+# 本体はドライバーの libcuda・libnvcuvid・libnvidia-encode で、実行時に読み込む (無ければ使えないだけ)
+--enable-ffnvcodec --enable-nvenc --enable-nvdec
+--enable-libopus --enable-libmp3lame
+
+# コマンドは ffmpeg だけ (サーバーは ffprobe を使わない)
+--disable-ffprobe --disable-ffplay --disable-doc
+# サーバーは起動時に、lavfi の color・sine で作った素材をエンコーダーに通して使えるかを確かめる (-f lavfi は avdevice の入力)
+--disable-devices --enable-indev=lavfi
+--disable-network
+
+# slim の変換 (NVENC・Opus・MP3・FLAC) に足すもの:
+#   aac・ac3・pcm_s16le と mpegts はサーバーの単体テストが見本を作るのに使う (mpeg4 と mp4 も)
+#   null はサーバーがエンコーダーを試す出力。wrapped_avframe は、-f null に映像を解いて出すとき
+#   (サーバーの単体テストが、出力を頭から終わりまで解けるかを -i <出力> -f null - で確かめる)
+--disable-encoders --enable-encoder=mpeg4,aac,ac3,pcm_s16le,wrapped_avframe,h264_nvenc,hevc_nvenc,av1_nvenc,libopus,libmp3lame,flac
+--disable-muxers --enable-muxer=mp4,matroska,webm,mpegts,ogg,opus,mp3,flac,null
+# pipe は変換の進み具合 (-progress pipe:1) と HLS の出力、fd はサーバーが開いた入力を渡すのに使う
+--disable-protocols --enable-protocol=file,pipe,fd
+
+# abuffer / abuffersink は常に入り、ここでは選べない。
+# atempo・dynaudnorm は slim と同じ。scale・format・aformat・aresample は変換で使う。
+# color・sine はエンコーダーの確かめ、testsrc2 はサーバーの単体テストが見本を作るのに使う
+--disable-filters --enable-filter=atempo,dynaudnorm,aresample,aformat,format,scale,color,sine,testsrc2
+
+--disable-hwaccels --enable-hwaccel=*_nvdec

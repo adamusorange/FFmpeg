@@ -1,0 +1,164 @@
+# この fork のタグから、Linux (x86-64) 向けの FFmpeg の LGPL の .so と ffmpeg のコマンドを組んでリリースに上げる。
+# DamukoPla のメディアサーバーが、リンクするライブラリ (サムネイル・音の大きさ) と変換の ffmpeg の両方に使う
+# (Debian の libav* と、build.yml の linux64 の static を、この 1 本に替える。DamukoPla#433)。
+#
+# BtbN/FFmpeg-Builds のスクリプトは使わず、サーバーと同じ Debian 13 のコンテナで組む (linux-slim/run.sh)。
+# 手元でも同じ台本を Docker で回せる (README の「linux64 の slim」)。
+# 部品の選び方は slim と同じで、D3D11VA を NVDEC に替え、サーバーが使う部品を足す (linux-slim/configure.txt)。
+# 依存は slim/sources.txt と同じ tarball・SHA-256 から静的に組んで .so に抱える。
+#
+# 資産は build.yml の組と同じタグのリリースに並べる。
+# 試しの組 (部品を外したときの大きさなど) は extra_configure で configure に引数を足し、
+# publish を外してリリースに上げずに Actions の成果物として残す。
+name: Build FFmpeg for Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 組むタグ (この fork のもの)
+        required: true
+        default: n9.0.1-damuko-9b0578816c-oapvfix-slices256
+      prerelease:
+        description: プレリリースにする (リリースがまだ無いときだけ効く)
+        type: boolean
+        default: false
+      extra_configure:
+        description: configure に足す引数 (試しの組。例 --disable-encoder=mpeg4)
+        required: false
+        default: ""
+      publish:
+        description: リリースに上げる (外すと Actions の成果物として残す)
+        type: boolean
+        default: true
+      revision:
+        description: 組の版。同じタグを構成を変えて組み直すとき、資産名に -r<版> を付ける (空なら付けない)
+        required: false
+        default: ""
+
+# build.yml と同じ組。同じタグのリリースを同時に作らない。リリースに上げない試しの組は並べて回せる
+concurrency:
+  group: release-${{ inputs.source_tag }}${{ !inputs.publish && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  ADDIN: "9.0"
+  EXTRA_CONFIGURE: ${{ inputs.extra_configure }}
+  PUBLISH: ${{ inputs.publish }}
+  REVISION: ${{ inputs.revision }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Resolve source
+        id: source
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REVISION" && ! "$REVISION" =~ ^[0-9]+$ ]]; then
+            echo "::error::revision は数です: ${REVISION}"
+            exit 1
+          fi
+          # 足した引数で組んだものを、正式な資産と取り違えないようにする
+          if [[ -n "$EXTRA_CONFIGURE" && "$PUBLISH" == true ]]; then
+            echo "::error::extra_configure を使うときは publish を外してください"
+            exit 1
+          fi
+          refs="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "refs/tags/${SOURCE_TAG}" "refs/tags/${SOURCE_TAG}^{}")"
+          # 注釈付きのタグなら ^{} がコミットを指す
+          commit="$(awk -v t="refs/tags/${SOURCE_TAG}^{}" '$2 == t { print $1 }' <<< "$refs")"
+          [[ -n "$commit" ]] || commit="$(awk -v t="refs/tags/${SOURCE_TAG}" '$2 == t { print $1 }' <<< "$refs")"
+          if [[ -z "$commit" ]]; then
+            echo "::error::タグがありません: ${SOURCE_TAG}"
+            exit 1
+          fi
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+      # linux-slim/ と slim/sources.txt を読むため、このワークフローのコミットを取る
+      - name: Fetch workflow files
+        run: |
+          set -euo pipefail
+          git init -q workflow
+          git -C workflow fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git -C workflow checkout -q --detach FETCH_HEAD
+
+      # FFmpeg は版の表示を git describe で決めるので、タグごと取る
+      - name: Fetch FFmpeg source
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch "$SOURCE_TAG" "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg
+          test "$(git -C ffmpeg rev-parse HEAD)" = "$SOURCE_COMMIT"
+
+      - name: Fetch dependencies
+        run: |
+          set -euo pipefail
+          names="$(awk '$1 !~ /^#/ && NF { print $1 }' workflow/slim/sources.txt | xargs)"
+          # shellcheck disable=SC2086 # 名前は空白で区切る
+          bash workflow/linux-slim/fetch-sources.sh workflow/slim/sources.txt sources $names
+
+      # 組み立て・configure の要約・.so の形・素の Debian 13 での ldd と動き・デコード・アーカイブと .json まで
+      - name: Build and check
+        id: build
+        env:
+          WORKFLOW_COMMIT: ${{ github.sha }}
+          WORKFLOW_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SOURCE_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          bash workflow/linux-slim/run.sh sources ffmpeg out
+          echo "asset=$(cat out/artifacts/asset.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Describe release
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # リリースの説明は、どの向け先を組んだときも同じ文にする (build.yml・build-android.yml・build-wasm.yml と共有)
+          bash workflow/.github/scripts/release-notes.sh > out/artifacts/notes.md
+
+      - name: Publish release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          ASSET: ${{ steps.build.outputs.asset }}
+        run: |
+          set -euo pipefail
+          if gh release view "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file out/artifacts/notes.md
+          else
+            flags=()
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease --latest=false)
+            fi
+            gh release create "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$SOURCE_TAG" --notes-file out/artifacts/notes.md "${flags[@]}"
+          fi
+          # 同じ名前の資産は上書きしない。取り込み側は SHA-256 で固定している
+          gh release upload "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" \
+            "out/artifacts/${ASSET}.tar.xz" "out/artifacts/${ASSET}.json"
+
+      - name: Upload artifact
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.build.outputs.asset }}
+          path: |
+            out/artifacts/${{ steps.build.outputs.asset }}.tar.xz
+            out/artifacts/${{ steps.build.outputs.asset }}.json
+            out/build.log
+          if-no-files-found: error
