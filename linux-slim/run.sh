@@ -8,7 +8,8 @@
 #   台本は LF のまま回す (Windows の作業ツリーは CRLF なので、git archive で LF の写しを作る。README の「linux64 の slim」)
 #
 # 環境変数 (どれも任意):
-#   EXTRA_CONFIGURE  試しの組で configure に足す引数。configure の要約の確かめで止めない
+#   EXTRA_CONFIGURE  試しの組で configure に足す引数。確かめの食い違いでは止めない
+#   SOURCE_REPOSITORY .json に書くソースのリポジトリ (既定は FFmpeg のソースの origin)
 #   REVISION         同じタグを構成を変えて組み直すときの版。資産名に -r<版> を付ける
 #   WORKFLOW_COMMIT  このスクリプトのコミット (既定はこのリポジトリの HEAD)
 #   WORKFLOW_RUN     Actions の実行の URL (.json に書く)
@@ -62,20 +63,28 @@ run() {
     docker run --rm -v "$here:/scripts:ro" -v "$out:/out" "$@"
 }
 
+# コンテナは root で書くので、途中で止まっても出力の持ち主をこの利用者に戻す
+trap 'run "$image" chown -R "$(id -u):$(id -g)" /out || true' EXIT
+
+# 確かめの 1 段。試しの組 (部品を外す、記号を残すなど) は決めた構成から外れるのが目的なので、
+# 結果をログに残すだけで止めない (アーカイブと .json は作る)
+check() {
+    if ! "$@"; then
+        [[ -n "$EXTRA_CONFIGURE" ]] || exit 1
+        echo "::warning::試しの組なので、確かめの食い違いでは止めません: $*"
+    fi
+}
+
 echo "== build"
 run -e LINUX_DEPS="$LINUX_DEPS" -e FF_CONFIGURE="$FF_CONFIGURE" \
     -v "$sources:/sources:ro" -v "$src:/src:ro" \
     "$image" bash /scripts/build.sh /sources /src /out 2>&1 | tee "$out/build.log"
 
 echo "== check configure"
-# 試しの組は、決めた構成から外れるのが目的なので、結果を残すだけで止めない
-if ! bash "$here/check-configure.sh" "$out/build.log"; then
-    [[ -n "$EXTRA_CONFIGURE" ]] || exit 1
-    echo "::warning::試しの組なので、configure の要約の食い違いでは止めません"
-fi
+check bash "$here/check-configure.sh" "$out/build.log"
 
 echo "== check libraries"
-run "$image" bash /scripts/check-libs.sh /out/root
+check run "$image" bash /scripts/check-libs.sh /out/root
 
 echo "== check runtime"
 gpu_args=()
@@ -83,21 +92,18 @@ if [[ "$GPU" == wsl ]]; then
     # WSL2 の GPU。ドライバーの .so は /usr/lib/wsl/lib にある
     gpu_args=(--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e EXPECT_NVIDIA=1)
 fi
-run "${gpu_args[@]}" "$RUNTIME_IMAGE" bash /scripts/check-runtime.sh /out/root
+check run "${gpu_args[@]}" "$RUNTIME_IMAGE" bash /scripts/check-runtime.sh /out/root
 
 echo "== check decode"
 # 見本は Debian の ffmpeg (GPL の部品を含む) で作る。見本を作るのに使うだけで、配るものには入らない
 rm -rf "$out/samples"
 mkdir -p "$out/samples"
 run "$BUILD_IMAGE" bash /scripts/make-samples.sh /out/samples
-run "$RUNTIME_IMAGE" bash /scripts/check-decode.sh /out/root /out/samples
+check run "$RUNTIME_IMAGE" bash /scripts/check-decode.sh /out/root /out/samples
 
 echo "== package"
-run -e EXTRA_CONFIGURE="$EXTRA_CONFIGURE" -e REVISION="$REVISION" \
+run -e REVISION="$REVISION" -e SOURCE_REPOSITORY="${SOURCE_REPOSITORY:-}" \
     -e WORKFLOW_COMMIT="$WORKFLOW_COMMIT" -e WORKFLOW_RUN="$WORKFLOW_RUN" \
     -e BUILD_IMAGE="$BUILD_IMAGE" -e RUNTIME_IMAGE="$RUNTIME_IMAGE" -e LINUX_DEPS="$LINUX_DEPS" \
     -v "$src:/src:ro" -v "$repo/slim:/slim:ro" \
     "$image" bash /scripts/package.sh /src /slim/sources.txt /out
-
-# コンテナは root で書くので、出力の持ち主をこの利用者に戻す
-run "$image" chown -R "$(id -u):$(id -g)" /out

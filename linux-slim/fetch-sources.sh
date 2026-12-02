@@ -18,6 +18,10 @@ while read -r name version license url sha256; do
         *) echo "::error::tarball の形が分かりません: ${url}"; exit 1 ;;
     esac
     file="${dest}/${name}.${ext}"
+    # 配布の形 (.tar.gz と .tar.xz) が変わったとき、build.sh が古い形のものを拾わないようにする
+    for old in "${dest}/${name}".tar.*; do
+        [[ "$old" == "$file" || ! -e "$old" ]] || rm -f "$old"
+    done
     # 取ってあれば SHA-256 だけ確かめる (手元で回し直すとき)
     if [[ ! -f "$file" ]] || ! echo "${sha256}  ${file}" | sha256sum -c --quiet - > /dev/null 2>&1; then
         curl -fsSL --retry 3 -o "$file" "$url" < /dev/null

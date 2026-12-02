@@ -22,7 +22,7 @@ for f in "$samples"/*; do
     # verbose で、終わりにストリームごとの解いたコマの数が出る
     if ! /usr/local/bin/ffmpeg -hide_banner -nostdin -loglevel verbose -i "$f" -map 0:v? -map 0:a? -f null - \
         > /dev/null 2> /tmp/decode.txt; then
-        grep -Ei 'error|invalid|not' /tmp/decode.txt | head -5
+        tail -5 /tmp/decode.txt
         error "${name}: 解けません"
         continue
     fi
