@@ -131,7 +131,7 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
 ```sh
 git -c core.autocrlf=false archive -o workflow.tar <コミット>
 mkdir workflow && tar -xf workflow.tar -C workflow
-bash workflow/linux-slim/fetch-sources.sh workflow/slim/sources.txt sources zlib soxr dav1d ffnvcodec opus lame
+bash workflow/linux-slim/fetch-sources.sh workflow/slim/sources.txt sources zlib soxr dav1d ffnvcodec opus lame svtav1
 git -c core.autocrlf=false clone --depth 1 --branch <タグ> https://github.com/adamusorange/FFmpeg.git ffmpeg
 WORKFLOW_COMMIT=<コミット> GPU=wsl bash workflow/linux-slim/run.sh sources ffmpeg out
 ```
