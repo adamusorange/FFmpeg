@@ -87,6 +87,16 @@ build_lame() {
     make install
 }
 
+# LTO なし (slim/stages/svtav1.sh)。SVT-AV1 は常に -fPIC で組むが、ほかの依存とそろえて明示する
+build_svtav1() {
+    cmake -S . -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBUILD_APPS=OFF -DENABLE_AVX512=ON -DSVT_AV1_LTO=OFF
+    cmake --build build
+    cmake --install build
+}
+
 for name in $LINUX_DEPS; do
     echo "== ${name}"
     tarball="$(find "$sources" -maxdepth 1 -name "${name}.tar.*" | head -1)"

@@ -42,7 +42,7 @@ if ! grep -q '^External libraries:$' "$log"; then
 fi
 
 # iconv は glibc のもの。configure は --disable-autodetect でも libc の iconv を探す (字幕の文字コードの変換に使う)
-expect_exactly 'External libraries:' 'iconv libdav1d libmp3lame libopus libsoxr zlib'
+expect_exactly 'External libraries:' 'iconv libdav1d libmp3lame libopus libsoxr libsvtav1 zlib'
 # cuda は NVENC・NVDEC が引き込む、実行時に読み込む CUDA の口 (SDK は要らない)
 expect_exactly 'External libraries providing hardware acceleration:' 'cuda ffnvcodec nvdec nvenc'
 expect_exactly 'Libraries:' 'avcodec avdevice avfilter avformat avutil swresample swscale'
@@ -59,7 +59,7 @@ expect_exactly 'Enabled filters:' '
     transpose trim vflip'
 # mpeg4 は h263 を引き込む
 expect_exactly 'Enabled encoders:' '
-    aac ac3 av1_nvenc flac h263 h264_nvenc hevc_nvenc libmp3lame libopus mpeg4 pcm_s16le wrapped_avframe'
+    aac ac3 av1_nvenc flac h263 h264_nvenc hevc_nvenc libmp3lame libopus libsvtav1 mpeg4 pcm_s16le wrapped_avframe'
 # mp4 は mov を、mpegts は adts・latm を引き込む
 expect_exactly 'Enabled muxers:' 'adts flac latm matroska mov mp3 mp4 mpegts null ogg opus webm'
 

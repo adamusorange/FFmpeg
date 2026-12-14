@@ -17,6 +17,8 @@
 # 本体はドライバーの libcuda・libnvcuvid・libnvidia-encode で、実行時に読み込む (無ければ使えないだけ)
 --enable-ffnvcodec --enable-nvenc --enable-nvdec
 --enable-libopus --enable-libmp3lame
+# AV1 の CPU エンコーダー (DamukoPla#450。10 bit を preset 6・CRF 40 で回す)
+--enable-libsvtav1
 
 # コマンドは ffmpeg だけ (サーバーは ffprobe を使わない)
 --disable-ffprobe --disable-ffplay --disable-doc
@@ -24,11 +26,11 @@
 --disable-devices --enable-indev=lavfi
 --disable-network
 
-# slim の変換 (NVENC・Opus・MP3・FLAC) に足すもの:
+# slim の変換 (NVENC・SVT-AV1・Opus・MP3・FLAC) に足すもの:
 #   aac・ac3・pcm_s16le と mpegts はサーバーの単体テストが見本を作るのに使う (mpeg4 と mp4 も)
 #   null はサーバーがエンコーダーを試す出力。wrapped_avframe は、-f null に映像を解いて出すとき
 #   (サーバーの単体テストが、出力を頭から終わりまで解けるかを -i <出力> -f null - で確かめる)
---disable-encoders --enable-encoder=mpeg4,aac,ac3,pcm_s16le,wrapped_avframe,h264_nvenc,hevc_nvenc,av1_nvenc,libopus,libmp3lame,flac
+--disable-encoders --enable-encoder=mpeg4,aac,ac3,pcm_s16le,wrapped_avframe,h264_nvenc,hevc_nvenc,av1_nvenc,libsvtav1,libopus,libmp3lame,flac
 --disable-muxers --enable-muxer=mp4,matroska,webm,mpegts,ogg,opus,mp3,flac,null
 # pipe は変換の進み具合 (-progress pipe:1) と HLS の出力、fd はサーバーが開いた入力を渡すのに使う
 --disable-protocols --enable-protocol=file,pipe,fd

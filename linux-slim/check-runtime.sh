@@ -7,7 +7,8 @@
 # - ldd: どれも読めて、読むのは /usr/local/lib の 7 本と、ベースの OS の glibc (パッケージ libc6) だけ
 # - ffmpeg -version・-buildconf に GPL も nonfree も無く、ライセンスが LGPL 3
 # - DamukoPla のサーバーが ffmpeg に渡す引数の形 (エンコーダーの試し、HLS の区切り、変換) が通る。
-#   NVENC は GPU が要るので、映像のエンコーダーは mpeg4 に替えて回す
+#   NVENC は GPU が要るので、映像のエンコーダーは mpeg4 に替えて回す。
+#   AV1 (CPU) の変換は SVT-AV1 で 10 bit (preset 6・CRF 40) の AV1 を作り、mkv・mp4・webm に入れて解けることを見る
 set -euo pipefail
 root="$(realpath "$1")"
 fail=0
@@ -95,8 +96,10 @@ for encoder in libopus libmp3lame flac; do
     step "TryEncoder ${encoder}"
     try_encoder audio "$encoder" || error "${encoder} を試せません"
 done
-step "TryEncoder mpeg4"
-try_encoder video mpeg4 || error "mpeg4 を試せません"
+for encoder in mpeg4 libsvtav1; do
+    step "TryEncoder ${encoder}"
+    try_encoder video "$encoder" || error "${encoder} を試せません"
+done
 
 # サーバーの単体テストの見本の作り方 (transcode_test.cpp の MakeVideo。映像 mpeg4、音声 aac)
 step "MakeVideo"
@@ -149,6 +152,23 @@ step "変換 (動画を mp4 に)"
 convert in.ts mpegts -map 0:V:0 -map 0:a? -map_metadata 0 -map_chapters 0 -c:v mpeg4 -c:a copy \
     -movflags +faststart -f mp4 out.mp4 || { cat convert.txt; error "動画を mp4 に変換できません"; }
 decodes out.mp4
+# AV1 (CPU) の変換 (DamukoPla#450)。SVT-AV1 で 10 bit の AV1 を作り、音声は Opus にする。入れ物ごとに作って、
+# 映像が AV1・yuv420p10le で、頭から終わりまで解けることを見る (解くのは dav1d)
+for container in matroska:mkv mp4:mp4 webm:webm; do
+    format="${container%%:*}"
+    file="out-av1.${container##*:}"
+    step "変換 (AV1 10 bit を ${format} に)"
+    convert in.ts mpegts -map 0:V:0 -map 0:a? -map_metadata 0 \
+        -c:v libsvtav1 -preset 6 -crf 40 -pix_fmt yuv420p10le -vf 'scale=-2:min(ih\,180)' \
+        -c:a libopus -b:a 160k -vbr on -compression_level 10 -application audio \
+        -f "$format" "$file" || { cat convert.txt; error "AV1 10 bit を ${format} に変換できません"; continue; }
+    # ffprobe は組まないので、ffmpeg が入力を読んだときの要約で見る (出力を指定しないので終わりの状態は失敗になる)
+    info="$(ff -i "$file" 2>&1 || true)"
+    grep -Eq 'Stream #0:0.*: Video: av1 .*yuv420p10le' <<< "$info" \
+        || { echo "$info"; error "${file} の映像が AV1 の 10 bit ではありません"; }
+    grep -Eq 'Stream #0:1.*: Audio: opus' <<< "$info" || { echo "$info"; error "${file} の音声が Opus ではありません"; }
+    decodes "$file"
+done
 step "変換 (音楽を MP3 に)"
 convert pcm.mkv matroska -map 0:a:0 -map 0:v? -c:v copy -map_metadata 0 \
     -c:a libmp3lame -b:a 320k -id3v2_version 3 -f mp3 out.mp3 || { cat convert.txt; error "MP3 に変換できません"; }

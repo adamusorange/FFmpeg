@@ -15,11 +15,13 @@
 # 変換 (DamukoPla#147): NVENC (本体はドライバーの DLL)、Opus、MP3
 --enable-ffnvcodec --enable-nvenc
 --enable-libopus --enable-libmp3lame
+# AV1 の CPU エンコーダー (DamukoPla#450。10 bit を preset 6・CRF 40 で回す)
+--enable-libsvtav1
 
 --disable-avdevice --disable-devices --disable-network
 
-# mpeg4 と mp4 は単体テストが見本を作るのに使う。ほかは変換 (動画は NVENC、音楽は Opus・MP3・FLAC) と、その入れ物
---disable-encoders --enable-encoder=mpeg4,h264_nvenc,hevc_nvenc,av1_nvenc,libopus,libmp3lame,flac
+# mpeg4 と mp4 は単体テストが見本を作るのに使う。ほかは変換 (動画は NVENC と SVT-AV1、音楽は Opus・MP3・FLAC) と、その入れ物
+--disable-encoders --enable-encoder=mpeg4,h264_nvenc,hevc_nvenc,av1_nvenc,libsvtav1,libopus,libmp3lame,flac
 --disable-muxers --enable-muxer=mp4,matroska,webm,ogg,opus,mp3,flac
 # pipe は変換の進み具合 (-progress pipe:1) を受け取るのに使う
 --disable-protocols --enable-protocol=file,pipe

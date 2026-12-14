@@ -6,7 +6,7 @@
 # - SONAME は lib<名前>.so.<大きい版>
 # - NEEDED は 7 本どうしと glibc だけ (依存は静的に抱える)。RPATH・RUNPATH を持たない
 # - テキストの再配置 (TEXTREL) が無い。記号 (.symtab) とデバッグ情報が落ちている
-# - 抱えた依存 (dav1d・soxr・Opus・LAME・zlib) の記号を外に見せない (使う側の同じ名前の記号と取り違えない)
+# - 抱えた依存 (dav1d・soxr・Opus・LAME・SVT-AV1・zlib) の記号を外に見せない (使う側の同じ名前の記号と取り違えない)
 # - .pc で、サーバーと同じく pkg-config からリンクして動かせる (link-test.c)
 set -euo pipefail
 root="$(realpath "$1")"
@@ -74,7 +74,7 @@ for l in $libs; do
     [[ "$ours" == *" ${soname} "* && "$soname" == "lib${l}.so."* ]] || error "$(basename "$so"): SONAME が ${soname:-(なし)} です"
     # 抱えた依存の記号。FFmpeg の版の台本 (lib*.v) が av*・sw* だけを見せる
     leaked="$(nm -D --defined-only "$so" | awk '{ print $NF }' \
-        | { grep -E '^(dav1d_|soxr_|opus_|lame_|hip_|id3tag_|inflate|deflate|crc32|adler32|zlib|compress|uncompress)' || true; } \
+        | { grep -E '^(dav1d_|soxr_|opus_|lame_|hip_|id3tag_|svt_|Svt|inflate|deflate|crc32|adler32|zlib|compress|uncompress)' || true; } \
         | head -5 | xargs)"
     [[ -z "$leaked" ]] || error "$(basename "$so"): 抱えた依存の記号を見せています: ${leaked}"
 done

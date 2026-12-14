@@ -38,7 +38,7 @@ GitHub Actions で組み、リリースに上げる。この枝 (`damukopla`) �
 
 | 向け先 | 構成 | 中身 | 資産名 | DamukoPla での使い道 |
 |---|---|---|---|---|
-| `win64` | `slim` | DamukoPla が使う部品だけ (`slim/configure.txt`) | `ffmpeg-<版>-win64-lgpl-shared-9.0-slim.zip` | 同梱する |
+| `win64` | `slim` | DamukoPla が使う部品だけ (`slim/configure.txt`)。変換のエンコーダーは NVENC・SVT-AV1 (AV1 の CPU)・Opus・MP3・FLAC | `ffmpeg-<版>-win64-lgpl-shared-9.0-slim.zip` | 同梱する |
 | `win64` | `full` | BtbN の `win64-lgpl-shared` の構成のまま | `ffmpeg-<版>-win64-lgpl-shared-9.0.zip` | 見本を作る道具 (同梱しない) |
 | `linux64` | `full` | BtbN の `linux64-lgpl` (static) の構成のまま | `ffmpeg-<版>-linux64-lgpl-9.0.tar.xz` | メディアサーバー (x86-64) が変換に使う `ffmpeg` の CLI (DamukoPla#148)。`linux64` の `slim` に替えるまで |
 | `linux64` | `slim` | `slim` と同じ部品の選び方で、D3D11VA を NVDEC に替え、サーバーが使う部品を足す (`linux-slim/configure.txt`) | `ffmpeg-<版>-linux64-lgpl-shared-9.0-slim.tar.xz` | メディアサーバーがリンクする libav* と、変換の `ffmpeg` (DamukoPla#433) |
@@ -52,8 +52,12 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
 
 `slim` は、写したイメージから `slim/Dockerfile` で派生イメージを作って組む。
 
-- BtbN が組んだ依存を消し、`slim/sources.txt` の依存 (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME) を正式リリースの tarball
-  (SHA-256 で固定) から組み直す。組み方は `slim/stages/`。soxr は OpenMP なし
+- BtbN が組んだ依存を消し、`slim/sources.txt` の依存 (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME・SVT-AV1) を正式リリースの tarball
+  (SHA-256 で固定) から組み直す。組み方は `slim/stages/`。soxr は OpenMP なし。SVT-AV1 は LTO なしで、AVX-512 の経路を持つ (実行時に CPU を見て選ぶ)
+- SVT-AV1 は別に上げた tarball を配らないので、GitLab のリリースが置くソースの tarball (`-/archive/v<版>/...tar.gz`) を SHA-256 で固定する。
+  GitLab がその場で作るものなので、SHA-256 が合わなくなったら中身を見比べてから固定を直す
+- `libsvtav1` は AV1 を CPU で作るエンコーダー (DamukoPla#450)。DamukoPla は 10 bit (`-pix_fmt yuv420p10le`) を `-preset 6 -crf 40` で回し、
+  `mp4`・`matroska`・`webm` に入れる
 - 環境変数 `FF_CONFIGURE` を `slim/configure.txt` に差し替える (BtbN の `build.sh` はコンテナの中でこれを展開する)。
   `--fatal-warnings` で、要求した部品が外れたら configure で止める
 - 組んだあと `slim/check-configure.sh` で、configure の要約 (外部ライブラリ・hwaccel・プロトコル・スレッドなど) を確かめる
@@ -102,7 +106,7 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
 
 - 組むのも確かめるのも、DamukoPla のサーバーのイメージと同じ Debian 13 (`linux-slim/images.env` に digest で固定)。
   組んだ .so が求める glibc の版を、サーバーのイメージより新しくしないため。サーバーがベースを上げたら、ここも同じものに替える
-- 依存は `slim/sources.txt` のすべて (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME) を、同じ tarball・SHA-256 から静的に組んで .so に抱える。
+- 依存は `slim/sources.txt` のすべて (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME・SVT-AV1) を、同じ tarball・SHA-256 から静的に組んで .so に抱える。
   抱えた依存の記号は外に見せない (FFmpeg の版の台本が `av*`・`sw*` だけを見せる)
 - 部品の選び方は `slim` と同じで、Windows の部品を Linux のものに替え (D3D11VA → NVDEC、w32threads → pthreads)、サーバーが使うものを足す。
   足すのは、`-f lavfi` の入力 (avdevice の lavfi と、フィルタの color・sine・testsrc2)、`fd` のプロトコル、`null`・`mpegts` の mux、
@@ -115,6 +119,7 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
     抱えた依存の記号を見せていないこと、pkg-config でリンクして動くこと (`linux-slim/link-test.c`)
   - `linux-slim/check-runtime.sh`: 素の Debian 13 (slim) の `/usr/local` に置いて、ldd が glibc (パッケージ `libc6`) しか引かないこと、
     `-version`・`-buildconf` に GPL も nonfree も無いこと、サーバーが ffmpeg に渡す引数の形 (エンコーダーの試し・HLS の区切り・変換) が通ること。
+    AV1 (CPU) の変換は、SVT-AV1 で 10 bit の AV1 (preset 6・CRF 40) と Opus を作って `mkv`・`mp4`・`webm` に入れ、AV1 の 10 bit で、頭から終わりまで解けることを見る。
     環境変数 `GPU=wsl` で回すと、WSL2 の GPU を渡して NVENC と `-hwaccel cuda` も確かめる
   - `linux-slim/check-decode.sh`: サーバーが読む入れ物と映像・音声の見本を、頭から終わりまで解けること。
     見本は Debian の ffmpeg (GPL の部品を含む) で作る (`linux-slim/make-samples.sh`)。見本を作るのに使うだけで、配るものには入らない
@@ -168,6 +173,8 @@ Android・wasm・Linux の `slim` の `.json` にはライブラリ (Linux の `
 
 FFmpeg のソースは上流と同じく LGPL-2.1+ (一部 GPL)。リリースのビルドは LGPL 構成
 (`--enable-gpl` / `--enable-nonfree` なし)。ワークフローのファイルも同じ条件で扱ってよい。
-`slim` が静的に取り込む依存は dav1d (BSD-2-Clause)・soxr (LGPL-2.1+)・zlib (Zlib)・Opus (BSD-3-Clause)・LAME (LGPL-2.0+)、ヘッダーだけの nv-codec-headers (MIT)。
+`slim` が静的に取り込む依存は dav1d (BSD-2-Clause)・soxr (LGPL-2.1+)・zlib (Zlib)・Opus (BSD-3-Clause)・LAME (LGPL-2.0+)・
+SVT-AV1 (BSD-3-Clause-Clear と AOM の特許許諾 1.0。抱える safestringlib は MIT、fastfeat・aom_dsp は BSD)、ヘッダーだけの nv-codec-headers (MIT)。
+SVT-AV1 の特許許諾は、バイナリを配るときに文書へ許諾文 (`PATENTS.md`) を添えることを求める。
 Android の組が静的に取り込むのは、そのうち dav1d・soxr・zlib。Linux の `slim` は `slim` と同じすべて。
 その許諾文は DamukoPla の配布物 (`runtimes\win-x64\FFMPEG-DEPS-NOTICE.txt`) に入れている。

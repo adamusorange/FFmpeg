@@ -17,7 +17,7 @@ echo "資産名で見分けます。"
 echo
 echo "- \`...-win64-lgpl-shared-${ADDIN}.zip\` (Windows、full): BtbN の構成のまま"
 echo "- \`...-win64-lgpl-shared-${ADDIN}-slim.zip\` (Windows、slim): DamukoPla が使う部品だけに絞った構成。"
-echo "  依存 (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME) を正式リリースから組み直したイメージで組む。"
+echo "  依存 (dav1d・soxr・zlib・nv-codec-headers・Opus・LAME・SVT-AV1) を正式リリースから組み直したイメージで組む。"
 echo "  同じタグを構成を変えて組み直したものは \`-slim-r<版>\` で、版の大きいものが新しい"
 echo "  構成と依存はこの fork の \`damukopla\` 枝の \`slim/\` にある"
 echo "- \`...-linux64-lgpl-${ADDIN}.tar.xz\` (Linux x86-64、static、full): BtbN の構成のまま (nv-codec-headers だけ 13.0.19.1 に差し替え)。"
