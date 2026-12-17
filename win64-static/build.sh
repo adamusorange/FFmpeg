@@ -58,6 +58,15 @@ meson_args=(
     "-Dc_link_args=${crt_link[*]}"
 )
 
+# meson は環境変数で道具を選ぶ。渡さないと、黙って MSVC の cl で組む (dav1d が遅くなる) ので、組む前に確かめる
+meson_setup() {
+    CC=clang-cl CXX=clang-cl AR=llvm-lib CC_LD=lld-link meson setup build "${meson_args[@]}" "$@"
+    if ! grep -q 'clang-cl' build/compile_commands.json || grep -qE '"command": "\\?"?([^" ]*[\\/])?cl(\.exe)?\\?"? ' build/compile_commands.json; then
+        echo "meson が clang-cl を使っていません"
+        exit 1
+    fi
+}
+
 build_zlib() {
     cmake -S . -B build "${cmake_args[@]}" -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
     cmake --build build
@@ -78,7 +87,7 @@ build_soxr() {
 # DamukoPla の AVIF のデコーダー (scripts/build-avif.ps1) と同じ指定。足さないと、clang-cl で組んだ 10 bit の AV1 が
 # GCC で組んだものより最大 20% 遅い。-mtune は命令の並べ方だけを変えるので、ほかの CPU でも動く
 build_dav1d() {
-    meson setup build "${meson_args[@]}" \
+    meson_setup \
         "-Dc_args=-clang:-O3 -clang:-mtune=znver4 -clang:-fno-vectorize -clang:-fno-slp-vectorize -mllvm -x86-cmov-converter=false -Zl" \
         -Denable_tools=false -Denable_tests=false
     ninja -C build install
@@ -93,7 +102,7 @@ build_opus() {
     # meson は clang-cl のとき SSE4.1 の指定を付けず、組めない
     sed -i "s/\[.-msse4.1.\], \[\] \]/['-msse4.1'], ['-msse4.1'] ]/" meson.build
     grep -q "'-msse4.1'\], \['-msse4.1'\]" meson.build
-    meson setup build "${meson_args[@]}" "-Dc_args=-clang:-O3 -Zl" \
+    meson_setup "-Dc_args=-clang:-O3 -Zl" \
         -Dtests=disabled -Ddocs=disabled -Dextra-programs=disabled
     ninja -C build install
     mv "$deps/lib/libopus.a" "$deps/lib/opus.lib"
