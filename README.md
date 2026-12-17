@@ -35,10 +35,13 @@ GitHub Actions で組み、リリースに上げる。この枝 (`damukopla`) �
 4. `Build FFmpeg for WebAssembly` (`build-wasm.yml`): 入力のタグを、Emscripten で WebAssembly 向けに組む (`wasm/` のスクリプト)
 5. `Build FFmpeg for Linux` (`build-linux.yml`): 入力のタグを、Debian 13 のコンテナで Linux (x86-64) の LGPL shared に組む
    (`linux-slim/` のスクリプト。手元の Docker でも同じものを回せる)
+6. `Build FFmpeg for Windows (static)` (`build-windows-static.yml`): 入力のタグを、Windows のランナーの clang-cl で
+   静的ライブラリに組む (`win64-static/` のスクリプト。手元の PC でも同じものを回せる)
 
 | 向け先 | 構成 | 中身 | 資産名 | DamukoPla での使い道 |
 |---|---|---|---|---|
 | `win64` | `slim` | DamukoPla が使う部品だけ (`slim/configure.txt`)。変換のエンコーダーは NVENC・SVT-AV1 (AV1 の CPU)・Opus・MP3・FLAC | `ffmpeg-<版>-win64-lgpl-shared-9.0-slim.zip` | 同梱する |
+| `win64` (静的) | `slim` | 部品は上と同じ。clang-cl で組んだ静的ライブラリと、`ffmpeg` コマンドの中身 (`fftools.lib`) | `ffmpeg-<版>-win64-lgpl-static-9.0-slim.tar.xz` | Windows 版が本体に繋ぐ (DamukoPla#459) |
 | `win64` | `full` | BtbN の `win64-lgpl-shared` の構成のまま | `ffmpeg-<版>-win64-lgpl-shared-9.0.zip` | 見本を作る道具 (同梱しない) |
 | `linux64` | `full` | BtbN の `linux64-lgpl` (static) の構成のまま | `ffmpeg-<版>-linux64-lgpl-9.0.tar.xz` | メディアサーバー (x86-64) が変換に使う `ffmpeg` の CLI (DamukoPla#148)。`linux64` の `slim` に替えるまで |
 | `linux64` | `slim` | `slim` と同じ部品の選び方で、D3D11VA を NVDEC に替え、サーバーが使う部品を足す (`linux-slim/configure.txt`) | `ffmpeg-<版>-linux64-lgpl-shared-9.0-slim.tar.xz` | メディアサーバーがリンクする libav* と、変換の `ffmpeg` (DamukoPla#433) |
@@ -125,7 +128,23 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
     見本は Debian の ffmpeg (GPL の部品を含む) で作る (`linux-slim/make-samples.sh`)。見本を作るのに使うだけで、配るものには入らない
 - アーカイブ (tar.xz) の中身は `bin/ffmpeg`・`lib/` (.so 7 本とその別名、`pkgconfig/`)・`include/`・`LICENSE.txt` (LGPL 3)
 
-手元 (WSL2 の Docker など) で回すときは、台本を LF のまま渡す (Windows の作業ツリーは CRLF)。
+`win64` の静的の組は `build-windows-static.yml` が、`win64-static/run.ps1` で組んで確かめる。
+
+- gcc (mingw-w64) の静的ライブラリは MSVC の静的 CRT に素直に繋がらず、8 bit の AV1 のデコードも遅くなったので、clang-cl で組む (DamukoPla#457)
+- 部品は `slim/configure.txt`、依存は `slim/sources.txt` のすべてで、`slim` と同じ。共有ライブラリの指定だけを静的に替える
+- Clang は、DamukoPla を組む Visual Studio の Clang と同じ版 (22.1.3) の公式の配布物を SHA-256 で固定して使う
+- dav1d には、ベクトル化を止めて命令を AMD Zen 向けに並べる指定を足す。足さないと 10 bit の AV1 が最大 20% 遅い
+- C ランタイムの指定をライブラリに持たせない (`-Zl`)。同じ組を Release (`/MT`) と Debug (`/MTd`) の両方へ繋げる
+- 出すのは FFmpeg の 6 本、依存の 6 本 (dav1d・mp3lame・opus・soxr・SvtAv1Enc・zlib) と、`ffmpeg` コマンドの中身の `fftools.lib`。
+  `fftools.lib` の入口は `main` でなく `ffmpeg_main`。DamukoPla は自分自身を変換専用に起動し、そこから呼ぶ
+- 組んだあと `slim/check-configure.sh` で構成を、`win64-static/check-libs.sh` で、C ランタイムの DLL を引かずに exe にできること、
+  要るエンコーダーと書き出しがあること、変換 (AV1・Opus・MP3・FLAC) が頭から終わりまで回ることを確かめる
+- アーカイブ (tar.xz) の中身は `include/`・`lib/` (.lib 13 本)・`LICENSE.txt` (LGPL 3)
+
+手元の PC で回すときは、台本とソースを LF のまま取り出し (`git -c core.autocrlf=false`)、`pwsh -File win64-static/run.ps1` に
+tarball・ソース・作業・出力の置き場を渡す (MSYS2 と Visual Studio の「C++ Clang コンパイラ」が要る)。
+
+手元 (WSL2 の Docker など) で Linux の `slim` を回すときは、台本を LF のまま渡す (Windows の作業ツリーは CRLF)。
 コミットの写しを `git -c core.autocrlf=false archive` で取り、その中の `linux-slim/run.sh` を回す。
 
 ```sh

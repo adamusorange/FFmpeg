@@ -1,0 +1,225 @@
+# この fork のタグから、Windows (x86-64) 向けの FFmpeg の LGPL の静的ライブラリを clang-cl で組んでリリースに上げる。
+# DamukoPla の Windows 版が本体 (MSVC の ABI、静的 CRT) に繋ぐ。
+#
+# 部品の選び方は slim と同じもの (slim/configure.txt)。依存も slim/sources.txt と同じ tarball・SHA-256 から組む。
+# gcc (mingw-w64) の静的ライブラリは MSVC の静的 CRT に素直に繋がらないので、Windows のランナーで組む (win64-static/)。
+# Clang は、DamukoPla を組む Visual Studio の Clang と同じ版の公式の配布物を取って使う。
+#
+# 資産は build.yml の組と同じタグのリリースに並べる。
+# 試しの組は extra_configure で configure に引数を足し、publish を外して Actions の成果物として残す。
+name: Build FFmpeg for Windows (static)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 組むタグ (この fork のもの)
+        required: true
+        default: n9.0.1-damuko-9b0578816c-oapvfix-slices256
+      prerelease:
+        description: プレリリースにする (リリースがまだ無いときだけ効く)
+        type: boolean
+        default: false
+      extra_configure:
+        description: configure に足す引数 (試しの組。例 --disable-encoder=mpeg4)
+        required: false
+        default: ""
+      publish:
+        description: リリースに上げる (外すと Actions の成果物として残す)
+        type: boolean
+        default: true
+      revision:
+        description: 組の版。同じタグを構成を変えて組み直すとき、資産名に -r<版> を付ける (空なら付けない)
+        required: false
+        default: ""
+
+# build.yml と同じ組。同じタグのリリースを同時に作らない。リリースに上げない試しの組は並べて回せる
+concurrency:
+  group: release-${{ inputs.source_tag }}${{ !inputs.publish && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  # DamukoPla を組む Visual Studio の「C++ Clang コンパイラ」と同じ版
+  LLVM_VERSION: 22.1.3
+  LLVM_URL: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.3/clang+llvm-22.1.3-x86_64-pc-windows-msvc.tar.xz
+  LLVM_SHA256: f2d7d200f72c83880aa2c1c00f6b6a67d0ea607ea663dafbd0cb2db6e2819ed0
+  ADDIN: "9.0"
+  CONFIG: slim
+  EXTRA_CONFIGURE: ${{ inputs.extra_configure }}
+  PUBLISH: ${{ inputs.publish }}
+  REVISION: ${{ inputs.revision }}
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Resolve source
+        id: source
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REVISION" && ! "$REVISION" =~ ^[0-9]+$ ]]; then
+            echo "::error::revision は数です: ${REVISION}"
+            exit 1
+          fi
+          # 足した引数で組んだものを、正式な資産と取り違えないようにする
+          if [[ -n "$EXTRA_CONFIGURE" && "$PUBLISH" == true ]]; then
+            echo "::error::extra_configure を使うときは publish を外してください"
+            exit 1
+          fi
+          refs="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "refs/tags/${SOURCE_TAG}" "refs/tags/${SOURCE_TAG}^{}")"
+          # 注釈付きのタグなら ^{} がコミットを指す
+          commit="$(awk -v t="refs/tags/${SOURCE_TAG}^{}" '$2 == t { print $1 }' <<< "$refs")"
+          [[ -n "$commit" ]] || commit="$(awk -v t="refs/tags/${SOURCE_TAG}" '$2 == t { print $1 }' <<< "$refs")"
+          if [[ -z "$commit" ]]; then
+            echo "::error::タグがありません: ${SOURCE_TAG}"
+            exit 1
+          fi
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+      # win64-static/ と slim/ を読むため、このワークフローのコミットを取る
+      - name: Fetch workflow files
+        run: |
+          set -euo pipefail
+          git init -q workflow
+          # 台本は LF のまま置く (ランナーの Git は CRLF に直す)
+          git -C workflow config core.autocrlf false
+          git -C workflow fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git -C workflow checkout -q --detach FETCH_HEAD
+
+      # FFmpeg は版の表示を git describe で決めるので、タグごと取る
+      - name: Fetch FFmpeg source
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone -q --depth 1 --branch "$SOURCE_TAG" "https://github.com/${GITHUB_REPOSITORY}.git" ffmpeg
+          test "$(git -C ffmpeg rev-parse HEAD)" = "$SOURCE_COMMIT"
+
+      - name: Install LLVM
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          curl -fsSL --retry 3 -o "$temp/llvm.tar.xz" "$LLVM_URL"
+          echo "${LLVM_SHA256}  $temp/llvm.tar.xz" | sha256sum -c -
+          mkdir "$temp/llvm"
+          # 使う道具だけを取り出す。clang-cl などは clang や llvm-ar の別名 (リンク) なので、写しにして置く
+          /c/Windows/System32/tar.exe -xf "$(cygpath -w "$temp/llvm.tar.xz")" -C "$(cygpath -w "$temp/llvm")" --strip-components=1 \
+            '*/bin/clang.exe' '*/bin/clang-cl.exe' '*/bin/lld.exe' '*/bin/lld-link.exe' '*/bin/llvm-ar.exe' '*/bin/llvm-lib.exe' \
+            '*/bin/llvm-nm.exe' '*/bin/llvm-objcopy.exe' '*/bin/llvm-readobj.exe' '*/bin/*.dll' '*/lib/clang/*/include/*' \
+            '*/lib/clang/*/lib/windows/*'
+          rm "$temp/llvm.tar.xz"
+          ls -l "$temp/llvm/bin"
+          echo "LLVM_DIR=$(cygpath -w "$temp/llvm/bin")" >> "$GITHUB_ENV"
+
+      - name: Build and check
+        shell: pwsh
+        run: |
+          ./workflow/win64-static/run.ps1 -Sources sources -Ffmpeg ffmpeg -Work work -Out out `
+            -LlvmBin $env:LLVM_DIR -ClangVersion $env:LLVM_VERSION -ExtraConfigure $env:EXTRA_CONFIGURE
+
+      - name: Describe build
+        id: describe
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # DamukoPla の取り込みは版の表示がタグで始まることを確かめる
+          if ! grep -Fq "#define FFMPEG_VERSION \"${SOURCE_TAG}\"" out/include/libavutil/ffversion.h; then
+            echo "::error::版の表示がタグと違います"
+            grep FFMPEG_VERSION out/include/libavutil/ffversion.h
+            exit 1
+          fi
+
+          asset="ffmpeg-${SOURCE_TAG}-win64-lgpl-static-${ADDIN}-${CONFIG}"
+          # 同じタグを構成を変えて組み直したもの。資産は上書きしないので名前を変える
+          [[ -z "$REVISION" ]] || asset="${asset}-r${REVISION}"
+          mkdir -p "artifacts/${asset}"
+          cp -r out/include out/lib "artifacts/${asset}/"
+          # --enable-version3 なので LGPL 3
+          cp ffmpeg/COPYING.LGPLv3 "artifacts/${asset}/LICENSE.txt"
+          mtime="$(git -C ffmpeg log -1 --format=%ct)"
+          tar -C artifacts --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${mtime}" \
+            -cJf "artifacts/${asset}.tar.xz" "$asset"
+          sha256="$(sha256sum "artifacts/${asset}.tar.xz" | cut -d' ' -f1)"
+
+          libraries="$(for lib in out/lib/*.lib; do
+              jq -n --arg name "$(basename "$lib")" --argjson size "$(stat -c %s "$lib")" \
+                --arg sha256 "$(sha256sum "$lib" | cut -d' ' -f1)" '$ARGS.named'
+            done | jq -s .)"
+          dependencies="$(jq -Rn '[inputs | rtrimstr("\r") | select(test("^\\s*(#|$)") | not) | [splits("\\s+")]
+            | { name: .[0], version: .[1], license: .[2], url: .[3], sha256: .[4] }]' \
+            < workflow/slim/sources.txt)"
+
+          jq -n \
+            --arg config "$CONFIG" \
+            --arg revision "$REVISION" \
+            --arg source_repository "https://github.com/${GITHUB_REPOSITORY}" \
+            --arg source_tag "$SOURCE_TAG" \
+            --arg source_commit "$SOURCE_COMMIT" \
+            --arg workflow_commit "$GITHUB_SHA" \
+            --arg target win64 \
+            --arg variant lgpl-static \
+            --arg runner_image "${ImageOS:-}-${ImageVersion:-}" \
+            --arg llvm_version "$LLVM_VERSION" \
+            --arg llvm_url "$LLVM_URL" \
+            --arg llvm_sha256 "$LLVM_SHA256" \
+            --argjson tools "$(cat work/tools.json)" \
+            --arg addin "$ADDIN" \
+            --arg configure_command "$(cat work/configure-command.txt)" \
+            --argjson dependencies "$dependencies" \
+            --argjson libraries "$libraries" \
+            --arg workflow_run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --arg built_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg archive_name "${asset}.tar.xz" \
+            --arg archive_sha256 "$sha256" \
+            '$ARGS.named' | tr -d '\r' > "artifacts/${asset}.json"
+          cat "artifacts/${asset}.json"
+          echo "asset=${asset}" >> "$GITHUB_OUTPUT"
+
+          # リリースの説明は、どの向け先を組んだときも同じ文にする (ほかのワークフローと共有)
+          bash workflow/.github/scripts/release-notes.sh > artifacts/notes.md
+
+      - name: Publish release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          ASSET: ${{ steps.describe.outputs.asset }}
+        run: |
+          set -euo pipefail
+          if gh release view "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file artifacts/notes.md
+          else
+            flags=()
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease --latest=false)
+            fi
+            gh release create "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$SOURCE_TAG" --notes-file artifacts/notes.md "${flags[@]}"
+          fi
+          # 同じ名前の資産は上書きしない。取り込み側は SHA-256 で固定している
+          gh release upload "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" \
+            "artifacts/${ASSET}.tar.xz" "artifacts/${ASSET}.json"
+
+      - name: Upload artifact
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.describe.outputs.asset }}
+          path: |
+            artifacts/${{ steps.describe.outputs.asset }}.tar.xz
+            artifacts/${{ steps.describe.outputs.asset }}.json
+            work-build.log
+          if-no-files-found: error
