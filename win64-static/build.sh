@@ -6,6 +6,7 @@
 #   tarball は <名前>.tar.xz か .tar.gz (linux-slim/fetch-sources.sh が SHA-256 を確かめて置く)。作業の置き場は空であること
 # 環境変数:
 #   LLVM_BIN      clang-cl・lld-link・llvm-lib などのあるフォルダ (Windows の形のパス)
+#   FF_VERSION    版の表示 (ソースの git describe)
 #   FF_CONFIGURE  部品の選び方 (slim/configure.txt を展開したもの)
 # 出力: <出力>/include (libav* のヘッダー)、<出力>/lib/*.lib (FFmpeg 6 本、依存 6 本、ffmpeg コマンドの中身 fftools.lib)、
 #       <作業>/configure-command.txt (configure に渡した引数)
@@ -17,7 +18,7 @@ sources="$(realpath "$(cygpath -u "$1")")"
 src="$(realpath "$(cygpath -u "$2")")"
 work="$(realpath -m "$(cygpath -u "$3")")"
 out="$(realpath -m "$(cygpath -u "$4")")"
-: "${LLVM_BIN:?}" "${FF_CONFIGURE:?}" "${VCToolsInstallDir:?}" "${WindowsSdkVerBinPath:?}"
+: "${LLVM_BIN:?}" "${FF_VERSION:?}" "${FF_CONFIGURE:?}" "${VCToolsInstallDir:?}" "${WindowsSdkVerBinPath:?}"
 
 mkdir -p "$work"
 if [[ -n "$(ls -A "$work")" ]]; then
@@ -172,11 +173,13 @@ echo "$command" > "$work/configure-command.txt"
 
 cp -r "$src" "$work/ffmpeg"
 cd "$work/ffmpeg"
+# 版の表示は FFmpeg が git describe で決めるが、MSYS2 に git があるとは限らない。リリースの tarball と同じく VERSION で渡す
+echo "$FF_VERSION" > VERSION
 ./configure "${args[@]}" || { tail -60 ffbuild/config.log; exit 1; }
 make -j"$(nproc)" > "$work/make.log" 2>&1 || { grep -n 'error\|Error' "$work/make.log" | head -30; exit 1; }
 make install-libs install-headers > "$work/install.log" 2>&1
 
-# 版の表示はタグで決まる (git describe)。DamukoPla の取り込みは版の表示がタグで始まることを確かめる
+# DamukoPla の取り込みは版の表示がタグで始まることを確かめる
 grep FFMPEG_VERSION libavutil/ffversion.h
 
 rm -rf "$out"

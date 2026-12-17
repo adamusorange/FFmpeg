@@ -48,6 +48,9 @@ Invoke-Bash "pacman -S --noconfirm --needed $($packages -join ' ')"
 $env:FF_CONFIGURE = & $bash -lc "bash '$root/.github/scripts/compose-configure.sh' '$root/slim/configure.txt' '$ExtraConfigure'"
 if ($LASTEXITCODE -ne 0 -or -not $env:FF_CONFIGURE) { throw 'configure の引数を作れません。' }
 
+$env:FF_VERSION = & git -C $Ffmpeg describe --tags --always
+if ($LASTEXITCODE -ne 0 -or -not $env:FF_VERSION) { throw 'FFmpeg のソースの版を読めません。' }
+
 $paths = @($Sources, $Ffmpeg, $Work, $Out) | ForEach-Object { [System.IO.Path]::GetFullPath($_).Replace('\', '/') }
 Invoke-Bash "cd '$root' && bash linux-slim/fetch-sources.sh slim/sources.txt '$($paths[0])' zlib soxr dav1d ffnvcodec opus lame svtav1"
 $log = "$($paths[2])-build.log"
