@@ -27,4 +27,16 @@
 # 音声は atempo (速度)・dynaudnorm (音量)・aresample・aformat、映像は format・scale (ソフトウェアで解いたコマを出すとき)
 --disable-filters --enable-filter=atempo,dynaudnorm,aresample,aformat,format,scale
 
+# 解く部品は、DamukoPla が扱う形式のものだけ (DamukoPla#513。古い形式の RealVideo・Indeo・ATRAC・H.266 などは持たない)。
+# slim/configure.txt と同じ一覧 (libopus は持たないので、opus は FFmpeg のデコーダーで解く)。
+--disable-decoders
+# 映像
+--enable-decoder=h264,hevc,vp8,vp9,av1,libdav1d,mpeg1video,mpeg2video,mpegvideo,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,wmv1,wmv2,wmv3,vc1,h263,h263p,h263i,flv,vp6,vp6f,vp6a,theora,vp3,mjpeg,mjpegb,prores,dnxhd,dvvideo,rawvideo,huffyuv,ffvhuff,utvideo,ffv1,cinepak,msvideo1,msrle,svq1,svq3
+# 音楽ファイルの表紙の絵
+--enable-decoder=png,gif,bmp,webp,tiff
+# 音声
+--enable-decoder=aac,aac_fixed,aac_latm,mp3,mp3float,mp2,mp2float,mp1,mp1float,ac3,ac3_fixed,eac3,dca,truehd,mlp,flac,alac,opus,vorbis,wmav1,wmav2,wmapro,wmalossless,wmavoice,amrnb,amrwb,adpcm_ms,adpcm_ima_wav,adpcm_ima_qt,adpcm_swf,nellymoser,speex,pcm_*
+# 字幕
+--enable-decoder=ass,ssa,srt,subrip,webvtt,movtext,text,dvdsub,dvbsub,pgssub
+
 --disable-hwaccels

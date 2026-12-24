@@ -63,6 +63,7 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
   `mp4`・`matroska`・`webm` に入れる
 - 環境変数 `FF_CONFIGURE` を `slim/configure.txt` に差し替える (BtbN の `build.sh` はコンテナの中でこれを展開する)。
   `--fatal-warnings` で、要求した部品が外れたら configure で止める
+- 解く部品は、DamukoPla が扱う形式のものだけ (`configure.txt` の `--enable-decoder`)。一覧に無い形式のファイルは、開けても再生できない
 - 組んだあと `slim/check-configure.sh` で、configure の要約 (外部ライブラリ・hwaccel・プロトコル・スレッドなど) を確かめる
 - コンパイラと mingw-w64 はイメージのもの
 
@@ -75,7 +76,7 @@ BtbN の最新のイメージは nv-codec-headers 13.1 (NVIDIA のドライバ�
 - 出すのは LGPL の .so 6 本 (avcodec・avformat・avutil・avfilter・swresample・swscale) とヘッダー。
   映像のハードウェアのデコードは DamukoPla が MediaCodec を FFmpeg を通さずに使うので、hwaccel は持たない。
   FFmpeg のソフトウェアデコードは、ハードウェアで解けない形式 (H.264 10 ビットなど) の逃げ道
-- 部品: デマルチプレクサーとデコーダーはすべて。プロトコルは `file` だけ (再生は自前の `AVIOContext` で読む)。
+- 部品: デマルチプレクサーはすべて、デコーダーは `slim` と同じ一覧 (libopus を除く)。プロトコルは `file` だけ (再生は自前の `AVIOContext` で読む)。
   フィルタは `atempo`・`dynaudnorm`・`aresample`・`aformat`・`format`・`scale`。変換の部品 (NVENC・Opus・MP3) は持たない。
   `mpeg4` のエンコーダーと `mp4` の mux は単体テストが見本を作るのに使うので残す (外しても約 470 KB しか減らない)
 - 外部ライブラリの iconv は bionic (libc) のもの。configure は `--disable-autodetect` でも libc の iconv を探す
