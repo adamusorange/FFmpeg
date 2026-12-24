@@ -126,6 +126,8 @@ jobs:
       - name: Build and check
         shell: pwsh
         run: |
+          # FFmpeg の Makefile は REVISION という環境変数を版の表示にする。組の版の数が入ると表示がタグと違ってしまう
+          Remove-Item Env:REVISION -ErrorAction SilentlyContinue
           ./workflow/win64-static/run.ps1 -Sources sources -Ffmpeg ffmpeg -Work work -Out out `
             -LlvmBin $env:LLVM_DIR -ClangVersion $env:LLVM_VERSION -ExtraConfigure $env:EXTRA_CONFIGURE
 

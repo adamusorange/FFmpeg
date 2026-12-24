@@ -162,6 +162,8 @@ jobs:
 
       - name: Build
         run: |
+          # FFmpeg の Makefile は REVISION という環境変数を版の表示にする。組の版の数が入ると表示がタグと違ってしまう
+          unset REVISION
           set -euo pipefail
           # 足す引数で外す部品は、元の構成の --enable-<種類>=... から抜く (compose-configure.sh)
           FF_CONFIGURE="$(bash workflow/.github/scripts/compose-configure.sh workflow/android/configure.txt "$EXTRA_CONFIGURE")"
