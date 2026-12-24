@@ -10,8 +10,6 @@
 name: Build FFmpeg for Windows (static)
 
 on:
-  push:
-    branches: [ai/dpla-513]
   workflow_dispatch:
     inputs:
       source_tag:
@@ -52,7 +50,7 @@ env:
   CONFIG: slim
   EXTRA_CONFIGURE: ${{ inputs.extra_configure }}
   PUBLISH: ${{ inputs.publish }}
-  REVISION: ${{ inputs.revision || '2' }}
+  REVISION: ${{ inputs.revision }}
 
 jobs:
   build:
@@ -64,7 +62,7 @@ jobs:
       - name: Resolve source
         id: source
         env:
-          SOURCE_TAG: ${{ inputs.source_tag || 'n9.0.1-damuko-9b0578816c-oapvfix-slices256' }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
         run: |
           set -euo pipefail
           if [[ -n "$REVISION" && ! "$REVISION" =~ ^[0-9]+$ ]]; then
@@ -100,7 +98,7 @@ jobs:
       # FFmpeg は版の表示を git describe で決めるので、タグごと取る
       - name: Fetch FFmpeg source
         env:
-          SOURCE_TAG: ${{ inputs.source_tag || 'n9.0.1-damuko-9b0578816c-oapvfix-slices256' }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
@@ -134,7 +132,7 @@ jobs:
       - name: Describe build
         id: describe
         env:
-          SOURCE_TAG: ${{ inputs.source_tag || 'n9.0.1-damuko-9b0578816c-oapvfix-slices256' }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
         run: |
           set -euo pipefail
@@ -198,7 +196,7 @@ jobs:
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_TAG: ${{ inputs.source_tag || 'n9.0.1-damuko-9b0578816c-oapvfix-slices256' }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
           PRERELEASE: ${{ inputs.prerelease }}
           ASSET: ${{ steps.describe.outputs.asset }}
         run: |
